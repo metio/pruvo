@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: The pruvo Authors
+# SPDX-License-Identifier: 0BSD
+
+version = 1
+SPDX-PackageName = "pruvo"
+SPDX-PackageDownloadLocation = "https://github.com/metio/pruvo"
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "The pruvo Authors"
+SPDX-License-Identifier = "0BSD"

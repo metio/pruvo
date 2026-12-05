@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: The pruvo Authors
+# SPDX-License-Identifier: 0BSD
+
+[default]
+extend-ignore-re = []
+
+[default.extend-words]
+edn = "edn"
+# a goal over a region the executor could not follow
+unx = "unx"
+juxt = "juxt"
+
+[default.extend-identifiers]
+
+[files]
+extend-exclude = ["LICENSES/"]

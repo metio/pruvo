@@ -1,0 +1,109 @@
+;; SPDX-FileCopyrightText: The pruvo Authors
+;; SPDX-License-Identifier: 0BSD
+
+(ns pruvo.fixture.numeric
+  "Functions the tests execute symbolically from this source file, each with
+   a known verdict: the mutants hold a defect the checks must find, and their
+   correct counterparts hold none.")
+
+(defn add
+  "Checked addition, which overflows for large inputs."
+  [a b]
+  (+ a b))
+
+(defn add-bounded
+  "Checked addition of inputs it first bounds, refusing others with its own
+   typed refusal."
+  [a b]
+  (if (and (< -1000000 a 1000000) (< -1000000 b 1000000))
+    (+ a b)
+    (throw (ex-info "out of range" {:type ::out-of-range}))))
+
+(defn add-foreign
+  "Refuses large inputs with a refusal typed in another namespace."
+  [a]
+  (if (< a 1000)
+    a
+    (throw (ex-info "too large" {:type :other.ns/too-large}))))
+
+(defn add-untyped
+  "Refuses large inputs with an untyped ex-info."
+  [a]
+  (if (< a 1000)
+    a
+    (throw (ex-info "too large" {}))))
+
+(defn saturating-sub
+  "a - b held within Long/MIN_VALUE and Long/MAX_VALUE."
+  [a b]
+  (let [d (unchecked-subtract a b)]
+    (if (neg? (bit-and (bit-xor a b) (bit-xor a d)))
+      (if (neg? a) Long/MIN_VALUE Long/MAX_VALUE)
+      d)))
+
+(defn saturating-sub-mutant
+  "saturating-sub with its overflow test reading b instead of a."
+  [a b]
+  (let [d (unchecked-subtract a b)]
+    (if (neg? (bit-and (bit-xor a b) (bit-xor b d)))
+      (if (neg? a) Long/MIN_VALUE Long/MAX_VALUE)
+      d)))
+
+(defn pick
+  "The candidate at index i, refusing an index outside the candidates."
+  [i]
+  (if (and (int? i) (<= 0 i 2))
+    ([:a :b :c] i)
+    (throw (ex-info "bad index" {:type ::bad-index}))))
+
+(defn pick-long
+  "pick with the index cast to a long first, as every box is then accepted."
+  [i]
+  (if (and (int? i) (<= 0 i 2))
+    ([:a :b :c] (long i))
+    (throw (ex-info "bad index" {:type ::bad-index}))))
+
+(defn ratio
+  "The quotient of a by b."
+  [a b]
+  (quot a b))
+
+(defn sum-below
+  "The sum of every natural number below n."
+  [n]
+  (loop [i 0 acc 0]
+    (if (< i n)
+      (recur (inc i) (+ acc i))
+      acc)))
+
+(defn clamp
+  "x held within lo and hi."
+  [x lo hi]
+  (max lo (min x hi)))
+
+(defn bump!
+  "Adds n to the number in the atom a."
+  [a n]
+  (swap! a + n))
+
+(defprotocol Counter
+  (-next [c] "The counter's next value."))
+
+(defrecord Step [n]
+  Counter
+  (-next [_] (inc n)))
+
+(defn advance
+  "The next value of a counter."
+  [c]
+  (-next c))
+
+(defn first-even
+  "The first even number among xs, or nil."
+  [xs]
+  (first (filter even? xs)))
+
+(defn parse-port
+  "A port number read from a string."
+  [s]
+  (Long/parseLong s))
