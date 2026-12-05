@@ -1,0 +1,5 @@
+;; SPDX-FileCopyrightText: The pruvo Authors
+;; SPDX-License-Identifier: 0BSD
+
+{;; (fs/with-temp-dir [dir opts] body) binds dir like let
+ :lint-as {babashka.fs/with-temp-dir clojure.core/let}}

@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: The pruvo Authors
+# SPDX-License-Identifier: 0BSD
+
+name: Warm cache
+on:
+  push:
+    branches: [main]
+    paths:
+      - "**/.breto.edn"
+      - "**/breto.lock"
+      - "**/deps.edn"
+      - .github/workflows/warm-cache.yml
+  schedule:
+    - cron: 17 3 * * *
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Warm
+    uses: metio/ci/.github/workflows/warm-cache.yml@033d76741f56737a4b8d2708552bafbbadab65af # 2026.12.4230305
+    with:
+      combinations: |
+        [{"runs-on": "ubuntu-latest"}]
+  clojure:
+    # Saves the dependency cache of the Clojure pipeline on main, the only
+    # ref whose caches pull request and merge-queue runs can restore.
+    name: Clojure
+    uses: metio/ci/.github/workflows/clojure.yml@033d76741f56737a4b8d2708552bafbbadab65af # 2026.12.4230305
+    with:
+      warm-only: true

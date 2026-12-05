@@ -1,0 +1,9 @@
+;; SPDX-FileCopyrightText: The pruvo Authors
+;; SPDX-License-Identifier: 0BSD
+
+{;; Uniform Class/.member syntax is 1.12-only; pruvo runs under babashka
+ ;; too, where traditional interop reads the same.
+ lint/prefer-method-values {:enabled false}
+ ;; The harnesses report what the code under check throws, Errors such as
+ ;; StackOverflowError included, so they catch Throwable on purpose.
+ lint/catch-throwable {:enabled false}}
