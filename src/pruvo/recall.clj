@@ -106,16 +106,19 @@
 (defn check!
   "Runs the registry's :check entries over the source root src, labelled
    label, and reports their verdicts against the recorded rows of the
-   registry's :main-root, relabelled."
+   registry's :main-root, relabelled. The run ids of entries the main root
+   records no rows for are :uncompared, since nothing checked their verdicts."
   [registry label src opts]
   (let [main (:main-root registry)
         entries (mapv #(assoc % :root label :src src) (:check registry))
         runs (mapv #(run-entry! registry % opts) entries)
-        recorded (vec (mapcat (fn [e]
-                                (when-let [r (reg/recorded-entry registry main e)]
-                                  (mapv #(assoc % :root label) (rows-of (:suite r) main (:recorded r)))))
-                              entries))]
-    (report :check entries runs recorded (:solver registry))))
+        recorded-of (fn [e]
+                      (when-let [r (reg/recorded-entry registry main e)]
+                        (seq (mapv #(assoc % :root label) (rows-of (:suite r) main (:recorded r))))))
+        per-entry (mapv recorded-of entries)]
+    (assoc (report :check entries runs (vec (apply concat per-entry)) (:solver registry))
+           :uncompared (vec (for [[e rows] (map vector entries per-entry) :when (empty? rows)]
+                              (reg/run-id e))))))
 
 (defn rescore
   "The report of an earlier report's runs, read again against the recorded

@@ -6,6 +6,7 @@
             [clojure.edn :as edn]
             [clojure.pprint :as pp]
             [clojure.test :refer [deftest is testing]]
+            [pruvo.cli :as cli]
             [pruvo.fixture.suite :as suite]
             [pruvo.recall :as recall]
             [pruvo.registry :as reg]))
@@ -88,3 +89,27 @@
             run (recall/run-entry! r (first (:recall r)) {:timeout-s 300})]
         (is (not= 0 (:exit run)))
         (is (re-find #"no-such-fn" (:err run)))))))
+
+(deftest check-fails-an-entry-without-recorded-rows
+  (fs/with-temp-dir [dir {}]
+    (let [rows (suite/run-suite {:src "test" :solver :none :label "fixture"})
+          fresh (fs/path dir "fresh.edn")
+          _ (write-edn fresh (mapv #(update % :rows (fn [rs] (mapv (fn [row] (assoc row :status "sat")) rs))) rows))
+          r {:roots {"main" (str dir)}
+             :suites {:fx {:run 'pruvo.fixture.suite/run-suite}}
+             :recall [{:suite :fx :root "main" :box :long :recorded (str fresh)}]
+             :check [{:suite :fx :box :short}]
+             :main-root "main"
+             :out-dir (str dir)}
+          stub (fn [_ e _] {:id (reg/run-id e) :exit 0 :wall-ms 1 :out (str fresh)})]
+      (with-redefs [recall/run-entry! stub]
+        (let [rep (recall/check! r "pr" "src" {})]
+          (is (seq (:fresh rep)))
+          (is (= [] (:diffs rep)))
+          (is (= ["pr-fx-short"] (:uncompared rep)))
+          (is (= 1 (binding [*out* (java.io.StringWriter.)] (#'cli/print-report "report.edn" rep))))))
+      (testing "without a :main-root no entry is compared"
+        (with-redefs [recall/run-entry! stub]
+          (let [rep (recall/check! (-> r (dissoc :main-root) (assoc :check [{:suite :fx :box :long}])) "pr" "src" {})]
+            (is (= ["pr-fx-long"] (:uncompared rep)))
+            (is (= 1 (binding [*out* (java.io.StringWriter.)] (#'cli/print-report "report.edn" rep))))))))))
