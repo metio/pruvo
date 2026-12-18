@@ -18,6 +18,12 @@
   (is (= :no-goals (vd/verdict (t))))
   (is (= :no-goals (vd/verdict (t {:class :reach :status "sat"}))) "reach goals do not count"))
 
+(deftest goals-of-custom-classes-judge-the-verdict
+  (is (= :violated (vd/verdict (t {:class :bad-state :status "sat"})))
+      "a class from a target's :classify or :extra-goals breaks the claim when sat")
+  (is (= :unknown (vd/verdict (t {:class :bad-state :status "unknown"}))))
+  (is (= :clean (vd/verdict (t {:class :bad-state :status "unsat"})))))
+
 (deftest box-keys-collapse-all-long-assignments
   (is (= [:long] (vd/box-key {})))
   (is (= [:long] (vd/box-key {:boxes [:long :long]})))
