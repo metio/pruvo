@@ -701,11 +701,18 @@
                             (fn [c vs] (k c (cons (:val r) vs))))))
           (ev (first forms) env ctx))))
 
+(defn- arity-error
+  "The signal that a call passed a count of args no arity accepts; the
+   caller ends the path with the ArityException Clojure throws."
+  [n]
+  (ex-info "wrong number of args" {::arity n}))
+
 (defn- bind-params
   [params args]
   (loop [ps params as args m {}]
     (cond (empty? ps) (if (seq as) (throw (ex-info "too many args" {::internal true})) m)
           (= '& (first ps)) (assoc m (second ps) (seq as))
+          (empty? as) (throw (arity-error (count args)))
           :else (recur (rest ps) (rest as) (assoc m (first ps) (first as))))))
 
 (defn- bind-pattern
@@ -723,7 +730,7 @@
   [arities n]
   (or (first (filter (fn [[ps _]] (and (not-any? #{'&} ps) (= n (count ps)))) arities))
       (first (filter (fn [[ps _]] (some #{'&} ps)) arities))
-      (throw (ex-info "no arity" {::internal true :n n}))))
+      (throw (arity-error n))))
 
 (defn- eval-body
   [params body env0 args ctx]
@@ -732,10 +739,21 @@
         body (if pairs (list (list* 'clojure.core/let pairs body)) body)]
     (ev (cons 'do body) env ctx)))
 
+(defn- call-arities
+  "Results of calling the arity of arities that accepts args, or a path
+   ending in the ArityException Clojure throws when none does."
+  [arities env args ctx]
+  (try (let [[params body] (arity-of arities (count args))]
+         (eval-body params body env args ctx))
+       (catch clojure.lang.ExceptionInfo e
+         (if-let [n (::arity (ex-data e))]
+           [(assoc ctx :out {:kind :throw :class "clojure.lang.ArityException"
+                             :msg (str "Wrong number of args (" n ") passed to: fn")})]
+           (throw e)))))
+
 (defn- call-defn
   [ns-sym arities ctx args]
-  (let [[params body] (arity-of arities (count args))]
-    (eval-body params body {:locals {} :ns ns-sym} args ctx)))
+  (call-arities arities {:locals {} :ns ns-sym} args ctx))
 
 (defn construct-record
   "A symbolic stand-in for a record built from symbolic fields: a map of
@@ -781,8 +799,7 @@
   (let [vmeta (when (var? f) (meta f))]
     (cond
       (closure? f)
-      (let [{:keys [params body cenv]} f]
-        (eval-body params body cenv args ctx))
+      (call-arities (:arities f) (:cenv f) args ctx)
 
       (and fsym (contains? *stubs* fsym))
       ((*stubs* fsym) ctx args)
@@ -879,7 +896,7 @@
       (method-of f args)
       (let [[rns fields [params body]] (method-of f args)
             env {:locals (zipmap fields (map #(get (first args) (keyword %)) fields)) :ns rns}]
-        (eval-body params body env args ctx))
+        (call-arities [[params body]] env args ctx))
 
       (and vmeta (str/starts-with? (name (:name vmeta)) "->") (some symbolic? args)
            (get-in (ns-index (ns-name (:ns vmeta))) [:records (subs (name (:name vmeta)) 2)]))
@@ -1042,9 +1059,11 @@
           try (ev-try args env ctx)
           . (ev-dot args env ctx nsobj)
           recur (ev-seq args env ctx (fn [c vs] [(assoc c :recur (vec vs) :val nil)]))
-          fn* (let [[params & body] (if (symbol? (first args)) (rest args) args)
-                    [params body] (if (vector? params) [params body] [(first params) (rest params)])]
-                (value ctx {::closure true :params params :body body :cenv env}))
+          fn* (let [clauses (if (symbol? (first args)) (rest args) args)
+                    arities (if (vector? (first clauses))
+                              [[(first clauses) (rest clauses)]]
+                              (mapv (fn [[ps & body]] [ps body]) clauses))]
+                (value ctx {::closure true :arities arities :cenv env}))
           throw (emap (fn [r] (if (:out r)
                                 [r]
                                 [(assoc (dissoc r :val) :out {:kind :throw :data (ex-data (:val r)) :msg (ex-message (:val r))})]))
