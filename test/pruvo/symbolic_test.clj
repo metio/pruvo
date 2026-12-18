@@ -168,3 +168,28 @@
     (is (= "(or (= b1 #x8000000000000000) (bvssubo a1 b1))" (first (:pc (first (:paths (sub)))))))
     (binding [sym/*primitive-minus* true]
       (is (= "(bvssubo a1 b1)" (first (:pc (first (:paths (sub))))))))))
+
+(deftest instance?-follows-the-box-of-a-bit-vector-sym
+  (is (= [:long] (map :val (:paths (run #'fx/classify (fn [S] [(S "X")]))))))
+  (is (= [:short] (map :val (:paths (run #'fx/classify (fn [S] [(assoc (S "X") :box :short)]))))))
+  (is (= [:number] (map :val (:paths (run #'fx/classify (fn [S] [(assoc (S "X") :box :bigint)]))))))
+  (is (= [:other] (map :val (:paths (run #'fx/classify (fn [_] [(sym/declare-sym "B" :bool)])))))))
+
+(deftest instance?-refuses-a-mixed-box
+  (let [res (run #'fx/classify (fn [S] [(assoc (S "X") :box :mixed)]))]
+    (is (not-any? #(keyword? (:val %)) (:paths res)))))
+
+(deftest int-answers-an-integer-box
+  (let [res (run #'fx/pick-int (fn [S] [(assoc (S "I") :box :short)]))]
+    (is (not-any? #(= "java.lang.IllegalArgumentException" (get-in % [:out :class])) (:paths res)))
+    (is (some #(= :a (:val %)) (:paths res))))
+  (let [res (run #'fx/pick-int (fn [S] [(assoc (S "I") :box :byte)]))]
+    (is (not-any? #(= "java.lang.IllegalArgumentException" (get-in % [:out :class])) (:paths res)))))
+
+(deftest pos-int?-and-nat-int?-are-false-for-a-bigint-box
+  (doseq [f [#'fx/pos-guard #'fx/nat-guard]]
+    (let [res (run f (fn [S] [(assoc (S "X") :box :bigint)]))]
+      (is (= 1 (count (:paths res))))
+      (is (#{::fx/not-pos-int ::fx/not-nat-int} (get-in (first (:paths res)) [:out :data :type])))))
+  (let [res (run #'fx/pos-guard (fn [S] [(S "X")]))]
+    (is (= 2 (count (:paths res))))))
