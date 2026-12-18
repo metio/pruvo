@@ -107,3 +107,26 @@
   "A port number read from a string."
   [s]
   (Long/parseLong s))
+
+(defn classify
+  "The integer class of x, as a dispatch on instance? sees it."
+  [x]
+  (cond (instance? Long x) :long
+        (instance? Short x) :short
+        (instance? Number x) :number
+        :else :other))
+
+(defn pick-int
+  "The candidate at index i cast to an int."
+  [i]
+  ([:a :b] (int i)))
+
+(defn pos-guard
+  "x itself when it is a positive fixed-width integer."
+  [x]
+  (if (pos-int? x) x (throw (ex-info "bad" {:type ::not-pos-int}))))
+
+(defn nat-guard
+  "x itself when it is a natural fixed-width integer."
+  [x]
+  (if (nat-int? x) x (throw (ex-info "bad" {:type ::not-nat-int}))))

@@ -45,6 +45,21 @@
         (instance? java.math.BigInteger x) :biginteger
         :else nil))
 
+(def box-classes
+  "The class of the integer a bit-vector Sym of each box stands for."
+  {:long Long :integer Integer :short Short :byte Byte
+   :bigint clojure.lang.BigInt :biginteger java.math.BigInteger})
+
+(defn sym-class
+  "The class of the value a Sym stands for: Boolean for a Bool, the class
+   of its box for a bit-vector. A :mixed box names no class, so it is
+   refused."
+  [x]
+  (if (= :bool (:sort x))
+    Boolean
+    (or (box-classes (box-of x))
+        (throw (ex-info "class of a bit-vector box unknown" {::internal true :box (box-of x)})))))
+
 (defn vec-key-integer?
   "Whether APersistentVector accepts the key as an index (Util.isInteger:
    Integer, Long, BigInt, BigInteger); Short and Byte are refused."
@@ -336,6 +351,15 @@
                        (= 1 (count boxes)) (assoc r :box (first boxes))
                        :else (assoc r :box :mixed))))))
 
+(defn- fixed-int?
+  "Whether a bit-vector Sym satisfies int?, which holds for the fixed-width
+   boxes alone; a :mixed box may or may not, so it is refused."
+  [x]
+  (case (box-of x)
+    (:long :integer :short :byte) true
+    (:bigint :biginteger) false
+    (throw (ex-info "int? of a bit-vector box unknown" {::internal true :box (box-of x)}))))
+
 (def sym-type-preds
   "Type predicates answered for a Sym: a bit-vector stands for an integer of
    its box, a Bool for a Boolean."
@@ -391,7 +415,7 @@
                        (let [a (->bv a)
                              in (app "and" (app "bvsge" (:t a) (lit Integer/MIN_VALUE)) (app "bvsle" (:t a) (lit Integer/MAX_VALUE)))]
                          (fork ctx [[(app "not" in) #(assoc % :out {:kind :overflow :op "int"})]
-                                    [in #(assoc % :val a)]])))
+                                    [in #(assoc % :val (assoc a :box :integer))]])))
    'clojure.core/unchecked-int (fn [ctx a] (value ctx (bv (app "(_ sign_extend 32)" (app "(_ extract 31 0)" (:t (->bv a)))))))
    'clojure.core/+ (fn [ctx & xs] (fold-checked "bvadd" ctx (if (seq xs) xs [0])))
    'clojure.core/- (fn [ctx & xs] (if (= 1 (count xs))
@@ -420,8 +444,8 @@
    'clojure.core/zero? (fn [ctx x] (value ctx (bool (app "=" (:t (->bv x)) (lit 0)))))
    'clojure.core/pos? (fn [ctx x] (value ctx (bool (app "bvsgt" (:t (->bv x)) (lit 0)))))
    'clojure.core/neg? (fn [ctx x] (value ctx (bool (app "bvslt" (:t (->bv x)) (lit 0)))))
-   'clojure.core/pos-int? (fn [ctx x] (value ctx (if (and (sym? x) (= :bv (:sort x))) (bool (app "bvsgt" (:t x) (lit 0))) (pos-int? x))))
-   'clojure.core/nat-int? (fn [ctx x] (value ctx (if (and (sym? x) (= :bv (:sort x))) (bool (app "bvsge" (:t x) (lit 0))) (nat-int? x))))
+   'clojure.core/pos-int? (fn [ctx x] (value ctx (if (and (sym? x) (= :bv (:sort x))) (and (fixed-int? x) (bool (app "bvsgt" (:t x) (lit 0)))) (pos-int? x))))
+   'clojure.core/nat-int? (fn [ctx x] (value ctx (if (and (sym? x) (= :bv (:sort x))) (and (fixed-int? x) (bool (app "bvsge" (:t x) (lit 0)))) (nat-int? x))))
    'clojure.core/not (fn [ctx x] (value ctx (bool (app "not" (as-bool x)))))
    'clojure.core/long (fn [ctx x] (value ctx (if (and (sym? x) (#{:bigint :integer :short :byte :mixed} (:box x))) (bv (:t x)) (->bv x))))
    'clojure.core/boolean (fn [ctx x] (value ctx (if (= :bool (:sort x)) x true)))})
@@ -717,7 +741,9 @@
       (let [[c x] args]
         (value ctx (if (sym-record? x)
                      (let [[_ rn] (record-id x)] (= rn (simple-name c)))
-                     (and (not (sym? x)) (instance? c x)))))
+                     (if (sym? x)
+                       (.isAssignableFrom ^Class c (sym-class x))
+                       (instance? c x)))))
 
       (and fsym (= 1 (count args)) (sym? (first args)) (contains? sym-type-preds fsym))
       (value ctx ((sym-type-preds fsym) (first args)))
