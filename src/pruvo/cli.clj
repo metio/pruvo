@@ -14,7 +14,8 @@
      solvers                           print the solvers found
 
    recall, check and rescore exit 1 when a verdict changed or a run failed,
-   validate when the registry has a problem, and 2 on a usage error."
+   check also when a :check entry has no recorded rows of
+   :main-root to compare with, validate when the registry has a problem, and 2 on a usage error."
   (:require [clojure.edn :as edn]
             [clojure.string :as str]
             [pruvo.recall :as recall]
@@ -39,7 +40,9 @@
     (println "failed run" (:id r) "exit" (:exit r) (:err r)))
   (println "verdict changes:" (count (:diffs rep)))
   (doseq [d (:diffs rep)] (println " " (pr-str d)))
-  (if (or (seq (:diffs rep)) (pos? (:failed-runs rep 0))) 1 0))
+  (doseq [id (:uncompared rep)]
+    (println "uncompared" id "has no recorded rows of the :main-root"))
+  (if (or (seq (:diffs rep)) (pos? (:failed-runs rep 0)) (seq (:uncompared rep))) 1 0))
 
 (defn- load-registry
   [path]
