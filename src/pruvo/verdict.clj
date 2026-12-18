@@ -5,10 +5,11 @@
   "One verdict per suite, source root, target and box assignment, from the
    result maps pruvo.target writes, so recorded rows and fresh runs compare.")
 
-(def violating
-  "The goal classes whose sat answer breaks a target's claim."
-  #{:overflow :divide-by-zero :untyped-throw :foreign-refusal :untyped-ex-info
-    :property :gap :alias})
+(def ^:private not-violating
+  "The goal classes whose sat answer leaves a target's claim intact. Every
+   other class breaks it when sat, including those a target names through
+   :classify or :extra-goals, so a class unknown here is never judged clean."
+  #{:reach :unexplored})
 
 (defn- status-of
   [r]
@@ -17,7 +18,7 @@
 (defn verdict
   "Classifies one target result:
    :error     the harness threw before any goal was asked
-   :violated  some gap, property or alias goal is sat
+   :violated  some goal of a class other than :reach or :unexplored is sat
    :unknown   no goal is sat but some such goal came back unknown or without an answer
    :partial   every such goal is unsat but an unexplored region is reachable (unx sat)
    :clean     every goal asked is unsat
@@ -26,7 +27,7 @@
   (if (:error t)
     :error
     (let [rows (remove #(= :reach (:class %)) (:rows t))
-          viol (filter #(violating (:class %)) rows)
+          viol (remove #(not-violating (:class %)) rows)
           unx (filter #(= :unexplored (:class %)) rows)]
       (cond
         (some #(= "sat" (status-of %)) viol) :violated
