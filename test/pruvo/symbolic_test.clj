@@ -275,3 +275,17 @@
       (finally
         (sym/clear-index!)
         (remove-ns 'pruvo-read-eval-probe.evil)))))
+
+(deftest a-symbolic-key-looks-up-a-map-whose-values-are-symbolic
+  (let [res (run #'fx/pick-sym (fn [S] [(S "K") (S "A") (S "B")]))
+        vals (set (map #(let [v (:val %)] (if (sym/sym? v) (:t v) v)) (:paths res)))]
+    (is (= {:value 3} (kinds res)))
+    (is (= #{"A" "B" nil} vals)))
+  (let [res (run #'fx/has-sym (fn [S] [(S "K") (S "A")]))
+        [p & more] (:paths res)]
+    (is (nil? more))
+    (is (= :bool (:sort (:val p))) "contains? answers a Bool term over the key")))
+
+(deftest a-symbolic-key-or-element-stored-in-a-collection-is-unsupported
+  (is (= {:unsupported 1} (kinds (run #'fx/assoc-key (fn [S] [(S "K")])))))
+  (is (= {:unsupported 1} (kinds (run #'fx/set-has (fn [S] [(S "A")]))))))
