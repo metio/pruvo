@@ -29,11 +29,13 @@
   (:import (java.util ArrayDeque HashMap)))
 
 (defn- trace
-  "The actions and states from an initial state to the state with view `v`."
+  "The actions and states from an initial state to the state with view `v`.
+   Initial states carry ::init as their parent view, because nil is a view
+   like any other."
   [^HashMap parents v]
   (loop [v v acc ()]
     (let [[pv action state] (.get parents v)]
-      (if (nil? pv)
+      (if (= ::init pv)
         (vec (cons {:state state} acc))
         (recur pv (cons {:action action :state state} acc))))))
 
@@ -64,7 +66,7 @@
      (some (fn [s]
              (let [v (view s)]
                (when-not (.containsKey parents v)
-                 (.put parents v [nil nil s])
+                 (.put parents v [::init nil s])
                  (if-let [n (bad-state s)]
                    (done {:result :violation :invariant n :trace (trace parents v)})
                    (do (.add queue [s v 0]) nil)))))

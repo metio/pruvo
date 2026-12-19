@@ -53,3 +53,13 @@
   (let [r (state/check (assoc (counter 10) :constraint #(< % 2)))]
     (is (= :ok (:result r)))
     (is (= 3 (:distinct r)))))
+
+(deftest a-nil-view-keeps-the-trace-from-an-initial-state
+  (let [r (state/check {:init [{:k nil :n 0}]
+                        :actions [:inc]
+                        :step (fn [{:keys [n]} _] {:state {:k (inc n) :n (inc n)}})
+                        :view :k
+                        :invariants {:small #(< (:n %) 2)}})]
+    (is (= :violation (:result r)))
+    (is (= {:k nil :n 0} (:state (first (:trace r)))))
+    (is (= [:inc :inc] (keep :action (:trace r))))))
