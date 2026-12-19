@@ -3,7 +3,7 @@
 
 (ns pruvo.registry-test
   (:require [babashka.fs :as fs]
-            [clojure.test :refer [deftest is]]
+            [clojure.test :refer [deftest is testing]]
             [pruvo.registry :as reg]))
 
 (def ^:private sample
@@ -58,9 +58,17 @@
 (deftest run-ids-name-what-an-entry-selects
   (is (= "main-num-long" (reg/run-id {:root "main" :suite :num :box :long})))
   (is (= "main-num-long+short" (reg/run-id {:root "main" :suite :num :boxes [:long :short]})))
-  (is (= "m-num-only2" (reg/run-id {:root "m" :suite :num :only ["a" "b"]}))))
+  (is (= "m-num-only-a+b" (reg/run-id {:root "m" :suite :num :only ["a" "b"]}))))
 
 (deftest the-recorded-entry-matches-suite-and-selection
   (is (= (first (:recall sample)) (reg/recorded-entry sample "main" {:suite :num :box :long :root "x"})))
   (is (nil? (reg/recorded-entry sample "main" {:suite :num :box :short})))
   (is (nil? (reg/recorded-entry sample "other" {:suite :num :box :long}))))
+
+(deftest run-ids-tell-apart-entries-whose-only-lists-differ
+  (is (not= (reg/run-id {:root "main" :suite :n :box :long :only ["a"]})
+            (reg/run-id {:root "main" :suite :n :box :long :only ["b"]})))
+  (testing "problems refuse two recall entries with the same run id"
+    (is (some #(re-find #"same run id" %)
+              (reg/problems {:roots {"m" "/m"} :suites {:s {:run 'a/b}}
+                             :recall [{:root "m" :suite :s :recorded "x"} {:root "m" :suite :s :recorded "y"}]})))))

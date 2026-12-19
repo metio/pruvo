@@ -113,3 +113,29 @@
           (let [rep (recall/check! (-> r (dissoc :main-root) (assoc :check [{:suite :fx :box :long}])) "pr" "src" {})]
             (is (= ["pr-fx-long"] (:uncompared rep)))
             (is (= 1 (binding [*out* (java.io.StringWriter.)] (#'cli/print-report "report.edn" rep))))))))))
+
+(deftest a-failed-run-reports-no-rows-of-an-earlier-run
+  (if-not (fs/which "bb")
+    (do (println "SKIPPED a-failed-run-reports-no-rows-of-an-earlier-run: no bb on the PATH")
+        (is (nil? (fs/which "bb"))))
+    (fs/with-temp-dir [dir {}]
+      (let [r (fixture-registry dir)
+            ok (recall/recall! r nil {:timeout-s 300})
+            broken (assoc-in r [:suites :fx :run] 'pruvo.fixture.suite/no-such-fn)
+            rep (recall/recall! broken nil {:timeout-s 300})]
+        (is (= 3 (count (:fresh ok))))
+        (is (= 1 (:failed-runs rep)))
+        (is (= [] (:fresh rep)) "the earlier run's rows are not this run's")
+        (testing "rescoring the earlier report reads that report's run"
+          (is (= 3 (count (:fresh (recall/rescore r ok))))))))))
+
+(deftest recall-reports-rows-of-entries-differing-only-in-their-only-list
+  (if-not (fs/which "bb")
+    (do (println "SKIPPED recall-reports-rows-of-entries-differing-only-in-their-only-list: no bb on the PATH")
+        (is (nil? (fs/which "bb"))))
+    (fs/with-temp-dir [dir {}]
+      (let [r (fixture-registry dir)
+            e (first (:recall r))
+            r (assoc r :recall [(assoc e :only ["bounded"]) (assoc e :only ["pick"])])
+            rep (recall/recall! r nil {:timeout-s 300})]
+        (is (= ["add-bounded" "pick"] (sort (map :target (:fresh rep)))) (pr-str (:fresh rep)))))))

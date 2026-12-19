@@ -44,15 +44,29 @@
                         (get-in registry [:suites (:suite entry) :paths])
                         [src])))
 
+(defn new-run-dir
+  "A directory under out-dir/runs that no earlier run wrote to, so a report's
+   result files stay as that report read them."
+  [registry]
+  (let [runs (fs/path (:out-dir registry) "runs")]
+    (fs/create-dirs runs)
+    (str (fs/create-temp-dir {:dir runs
+                              :prefix (str (str/replace (str (java.time.Instant/now)) #"[:.]" "") "-")}))))
+
 (defn run-entry!
   "Runs one entry in a child process and returns {:id :exit :wall-ms :out},
-   with :err when it failed. :timeout-s bounds the child (2400 s)."
-  [registry entry {:keys [timeout-s] :or {timeout-s 2400} :as opts}]
+   with :err when it failed. :timeout-s bounds the child (2400 s). The child
+   writes to :run-dir (a new directory under out-dir/runs), and any file left
+   there under the entry's name is removed first, so :out holds this run's
+   rows or nothing."
+  [registry entry {:keys [timeout-s run-dir] :or {timeout-s 2400} :as opts}]
   (let [src (or (:src entry) (get-in registry [:roots (:root entry)]))
         out-dir (:out-dir registry)
+        run-dir (or run-dir (new-run-dir registry))
         id (reg/run-id entry)
-        out (str (fs/path out-dir "runs" (str id ".edn")))
-        _ (fs/create-dirs (fs/path out-dir "runs"))
+        out (str (fs/path run-dir (str id ".edn")))
+        _ (fs/create-dirs run-dir)
+        _ (fs/delete-if-exists out)
         argv (child-command (or (:runtime registry) :bb) (classpath-of registry entry src opts)
                             (spec-of registry entry src out-dir) out)
         t0 (System/nanoTime)
@@ -73,9 +87,11 @@
     (mapv #(vd/summarize suite root %) (edn/read-string (slurp (str file))))))
 
 (defn report
-  "The report of fresh runs of entries against recorded rows."
+  "The report of fresh runs of entries against recorded rows. A run that
+   failed contributes no rows."
   [kind entries runs recorded solver]
-  (let [fresh (vec (mapcat (fn [e r] (rows-of (:suite e) (:root e) (:out r))) entries runs))
+  (let [fresh (vec (mapcat (fn [e r] (when (zero? (:exit r 0)) (rows-of (:suite e) (:root e) (:out r))))
+                           entries runs))
         diffs (vd/compare-rows recorded fresh)]
     {:kind kind :solver solver :at (str (java.time.Instant/now))
      :runs (vec runs) :fresh fresh :recorded (vec recorded) :diffs diffs
@@ -99,6 +115,7 @@
    nil) and reports their verdicts against their recorded rows."
   [registry flt opts]
   (let [entries (cond->> (:recall registry) flt (filterv #(re-find (re-pattern flt) (reg/run-id %))))
+        opts (assoc opts :run-dir (new-run-dir registry))
         runs (mapv #(run-entry! registry % opts) entries)
         recorded (vec (mapcat #(rows-of (:suite %) (:root %) (:recorded %)) entries))]
     (report :recall entries runs recorded (:solver registry))))
@@ -111,6 +128,7 @@
   [registry label src opts]
   (let [main (:main-root registry)
         entries (mapv #(assoc % :root label :src src) (:check registry))
+        opts (assoc opts :run-dir (new-run-dir registry))
         runs (mapv #(run-entry! registry % opts) entries)
         recorded-of (fn [e]
                       (when-let [r (reg/recorded-entry registry main e)]

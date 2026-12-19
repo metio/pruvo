@@ -53,6 +53,8 @@
       (throw (ex-info "a registry is one EDN map" {:type ::not-a-map :path (str path)})))
     (resolve-paths reg (or (fs/parent (fs/absolutize path)) "."))))
 
+(declare run-id)
+
 (defn problems
   "Every structural problem of a registry, as strings: entries naming an
    unknown root or suite, suites without a :run symbol, a :main-root that is
@@ -72,6 +74,10 @@
      (str "check entry " i " names unknown suite " (:suite e)))
    (when (and main-root (not (contains? roots main-root)))
      [(str ":main-root " (pr-str main-root) " is not a root")])
+   (for [[k es] {"recall" recall "check" check}
+         [id n] (frequencies (map run-id es))
+         :when (< 1 n)]
+     (str n " " k " entries share the same run id " id))
    (when (and runtime (not (#{:bb :jvm} runtime)))
      [(str ":runtime " runtime " is neither :bb nor :jvm")])))
 
@@ -88,7 +94,7 @@
   (str root "-" (name suite)
        (when box (str "-" (name box)))
        (when boxes (str "-" (str/join "+" (map name boxes))))
-       (when only (str "-only" (count only)))))
+       (when only (str "-only-" (str/join "+" (map #(str/replace (str %) #"[^A-Za-z0-9_.-]" "_") only))))))
 
 (defn recorded-entry
   "The recall entry of root that selects what entry selects, or nil."
