@@ -42,3 +42,25 @@
 (deftest tuples-without-a-long-are-counted-apart
   (let [r (bs/sweep-fn {:ns 'pruvo.fixture.numeric :fn 'pick :arity 1 :doms [["x"]]} #{} #{})]
     (is (= {:no-long 1} (:counts r)))))
+
+(def ^:private stop?
+  "Ends the spinning calls of these tests, which ignore interrupts."
+  (atom false))
+
+(def ^:private spinner-calls (atom 0))
+
+(defn spin
+  "Counts its calls, then spins without checking the interrupt flag."
+  [_]
+  (swap! spinner-calls inc)
+  (loop [] (when-not @stop? (recur))))
+
+(deftest a-box-sweep-stops-a-function-after-a-call-it-could-not-stop
+  (reset! stop? false)
+  (reset! spinner-calls 0)
+  (try
+    (let [r (bs/sweep-fn {:ns 'pruvo.box-sweep-test :fn 'spin :arity 1 :doms [[1 2 3]] :timeout-ms 50}
+                         #{} #{})]
+      (is (= 1 @spinner-calls) "no second call overlaps the one still running")
+      (is (= {:timeout 1 :skipped-running 2} (:counts r))))
+    (finally (reset! stop? true))))

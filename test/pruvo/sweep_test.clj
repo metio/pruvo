@@ -73,3 +73,50 @@
 (deftest string-and-byte-domains-grow-with-the-mined-lengths
   (is (some #(= 3 (count %)) (s/strings-for [3])))
   (is (some #(= 7 (count %)) (s/byte-arrays [7]))))
+
+(def ^:private stop?
+  "Ends the spinning calls of these tests, which ignore interrupts."
+  (atom false))
+
+(defn- spin-until-stopped
+  [counter]
+  (loop [] (swap! counter inc) (when-not @stop? (recur))))
+
+(deftest call-with-timeout-bounds-forcing-a-lazy-result
+  (reset! stop? false)
+  (try
+    (let [r (deref (future (s/call-with-timeout
+                            (fn [] (filter neg? (take-while (fn [_] (not @stop?)) (range))))
+                            [] 100))
+                   2000 ::hung)]
+      (is (:timeout r) "a lazy result that never yields an element times out instead of hanging"))
+    (finally (reset! stop? true))))
+
+(deftest call-with-timeout-reports-a-call-it-could-not-stop
+  (reset! stop? false)
+  (try
+    (let [spins (atom 0)]
+      (is (= {:timeout true :running true}
+             (s/call-with-timeout (fn [] (spin-until-stopped spins)) [] 100))))
+    (finally (reset! stop? true)))
+  (is (= {:timeout true} (s/call-with-timeout (fn [] (Thread/sleep 5000)) [] 50))
+      "an interruptible call is stopped"))
+
+(def ^:private spinner-calls (atom 0))
+
+(defn spin
+  "Counts its calls, then spins without checking the interrupt flag."
+  [_]
+  (swap! spinner-calls inc)
+  (spin-until-stopped (atom 0)))
+
+(deftest a-sweep-stops-a-function-after-a-call-it-could-not-stop
+  (reset! stop? false)
+  (reset! spinner-calls 0)
+  (try
+    (let [r (s/sweep-fn {:ns 'pruvo.sweep-test :fn 'spin :arity 1 :doms [[1 2 3 4 5]]
+                         :junk? false :timeout-ms 50}
+                        #{} #{})]
+      (is (= 1 @spinner-calls) "no second call overlaps the one still running")
+      (is (= {:timeout 1 :skipped-running 4} (:counts r))))
+    (finally (reset! stop? true))))
