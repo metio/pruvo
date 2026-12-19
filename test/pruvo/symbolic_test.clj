@@ -198,3 +198,10 @@
   (let [res (run #'fx/finally-branch (fn [S] [(S "X")]))]
     (is (= #{[["(bvsgt X #x0000000000000000)"] 11] [["(not (bvsgt X #x0000000000000000))"] 1]}
            (set (map (juxt :pc :val) (:paths res)))))))
+
+(deftest a-one-argument-comparison-is-true
+  (doseq [op '[< <= > >= ==]]
+    (let [{:keys [paths]} (sym/evaluate (list 'if (list op 'a) :t :f) 'user
+                                        (fn [] {'a (sym/declare-sym "a" :bv)}))]
+      (is (= [:t] (map :val paths)) (str op))
+      (is (not-any? #(re-find #"\(and \)" %) (mapcat :pc paths)) (str op)))))

@@ -41,9 +41,11 @@
   (.longValue (BigInteger. ^String digits (int (if (= base "x") 16 2)))))
 
 (defn model-values
-  "{name long} of the bit-vector values a get-value answer names."
+  "{name long} of the bit-vector values a get-value answer names. A name is
+   any SMT-LIB simple symbol, so Clojure-style names such as max-ms or n?
+   are read as declared."
   [text]
-  (into {} (for [[_ v base x] (re-seq #"\(([A-Za-z_0-9]+) #([xb])([0-9a-f]+)\)" text)]
+  (into {} (for [[_ v base x] (re-seq #"\(([A-Za-z0-9_~!@$%^&*+=<>.?/\-]+) #([xb])([0-9a-f]+)\)" text)]
              [v (bv-value base x)])))
 
 (defn parse-output

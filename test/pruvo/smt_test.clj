@@ -55,3 +55,11 @@
 (deftest a-range-term-bounds-a-bit-vector
   (is (= "(and (bvsge x #xffffffffffff8000) (bvsle x #x0000000000007fff))"
          (smt/range-term "x" Short/MIN_VALUE Short/MAX_VALUE))))
+
+(deftest model-values-read-every-simple-symbol
+  (is (= {"max-ms" 5 "AT" 7}
+         (smt/model-values "((max-ms #x0000000000000005) (AT #x0000000000000007))")))
+  (is (= {"n?" 1 "x.y" 2 "a+b" 3}
+         (smt/model-values "((n? #x0000000000000001) (x.y #b10) (a+b #x0000000000000003))")))
+  (is (= {"max-ms" 4}
+         (:model (:g (smt/parse-output "goal g\nsat\n((max-ms #b0100))\n"))))))
