@@ -147,6 +147,12 @@
         (coll? x) (boolean (some symbolic? x))
         :else false))
 
+(defn- heap-atom?
+  "Whether a is an atom whose current value lives in the path heap of ctx."
+  [ctx a]
+  (and (instance? clojure.lang.IAtom a)
+       (or (contains? @*heap-atoms* a) (contains? (:heap ctx) a))))
+
 (defn declare-sym
   "Adds the declaration of an input named n to the current run and returns
    its Sym."
@@ -867,20 +873,36 @@
            (not (symbolic? f)) (not (symbolic? (second args))))
       (sym-lookup ctx 'clojure.core/get f (first args) (second args))
 
+      ;; Once swap! writes an atom into the heap, every later write and read
+      ;; of it goes through the heap, so no real atom changes during a run.
       (= 'clojure.core/swap! fsym)
       (let [[a g & more] args
             cur (get (:heap ctx) a @a)]
+        (swap! *heap-atoms* conj a)
         (emap (fn [r] (if (:out r) [r] [(assoc-in r [:heap a] (:val r))]))
               (apply-fn g (fn-symbol g) ctx (list* cur more) env)))
 
       (= 'clojure.core/swap-vals! fsym)
       (let [[a g & more] args
             cur (get (:heap ctx) a @a)]
+        (swap! *heap-atoms* conj a)
         (emap (fn [r] (if (:out r) [r] [(-> r (assoc-in [:heap a] (:val r)) (assoc :val [cur (:val r)]))]))
               (apply-fn g (fn-symbol g) ctx (list* cur more) env)))
 
-      (and (= 'clojure.core/reset! fsym) (contains? @*heap-atoms* (first args)))
+      (and (= 'clojure.core/reset! fsym) (heap-atom? ctx (first args)))
       (value (assoc-in ctx [:heap (first args)] (second args)) (second args))
+
+      (and (= 'clojure.core/reset-vals! fsym) (heap-atom? ctx (first args)))
+      (let [[a v] args]
+        (value (assoc-in ctx [:heap a] v) [(get (:heap ctx) a) v]))
+
+      (and (= 'clojure.core/compare-and-set! fsym) (heap-atom? ctx (first args)))
+      (let [[a old v] args
+            cur (get (:heap ctx) a)]
+        (cond (identical? cur old) (value (assoc-in ctx [:heap a] v) true)
+              (or (symbolic? cur) (symbolic? old))
+              (throw (ex-info "compare-and-set! on a symbolic value" {::internal true :fn "clojure.core/compare-and-set!"}))
+              :else (value ctx false)))
 
       (and (= 'clojure.core/atom fsym) (= 1 (count args)) (symbolic? (first args)))
       (let [a (atom ::in-heap)]
