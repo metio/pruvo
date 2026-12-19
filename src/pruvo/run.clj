@@ -31,6 +31,17 @@
    :wall-ms ms
    :solver-ms (reduce + 0 (keep :solver-ms results))})
 
+(defn write-atomically
+  "Writes s to a file beside out-file and moves it into place, so out-file
+   is either whole or absent when the process is stopped while writing."
+  [out-file s]
+  (let [target (.toPath (java.io.File. (str out-file)))
+        tmp (.resolveSibling target (str (.getFileName target) ".tmp"))]
+    (spit (.toFile tmp) s)
+    (java.nio.file.Files/move tmp target (into-array java.nio.file.CopyOption
+                                                     [java.nio.file.StandardCopyOption/ATOMIC_MOVE
+                                                      java.nio.file.StandardCopyOption/REPLACE_EXISTING]))))
+
 (defn run-and-write
   "Runs the spec given as EDN, writes the results to out-file and prints
    the summary."
@@ -38,7 +49,7 @@
   (let [spec (edn/read-string spec-edn)
         t0 (System/nanoTime)
         res (run-spec spec)]
-    (spit out-file (with-out-str (pp/pprint res)))
+    (write-atomically out-file (with-out-str (pp/pprint res)))
     (prn (summary spec res (quot (- (System/nanoTime) t0) 1000000)))))
 
 (defn -main
