@@ -220,3 +220,14 @@
     (is (thrown? clojure.lang.ExceptionInfo (sym/sym-eq #{x} #{1})))
     (is (thrown? clojure.lang.ExceptionInfo (sym/sym-eq {x 1} {1 1})))
     (is (false? (sym/sym-eq [x] 1)))))
+
+(deftest a-fn-literal-keeps-every-arity
+  (let [{:keys [paths]} (sym/evaluate '((fn ([a b] (if (nil? b) :wrong-arity a)) ([a] :one)) x) 'user
+                                      (fn [] {'x (sym/declare-sym "x1" :bv)}))]
+    (is (= [:one] (map :val paths)))))
+
+(deftest a-call-with-too-few-args-throws-arity-exception
+  (let [{:keys [paths]} (sym/evaluate '((fn [a b] (if (nil? b) :ok-nil a)) x) 'user
+                                      (fn [] {'x (sym/declare-sym "x1" :bv)}))]
+    (is (= ["clojure.lang.ArityException"] (map #(get-in % [:out :class]) paths)))
+    (is (= [:throw] (map #(get-in % [:out :kind]) paths)))))
