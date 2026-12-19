@@ -205,3 +205,18 @@
                                         (fn [] {'a (sym/declare-sym "a" :bv)}))]
       (is (= [:t] (map :val paths)) (str op))
       (is (not-any? #(re-find #"\(and \)" %) (mapcat :pc paths)) (str op)))))
+
+(deftest equality-aligns-collections-that-hold-syms
+  (is (= [(sym/bool "(= A #x0000000000000001)")]
+         (map :val (:paths (run #'fx/eq-vec (fn [S] [(S "A")]))))))
+  (is (= [(sym/bool "(and (= A #x0000000000000000) (= B #x0000000000000000))")]
+         (map :val (:paths (run #'fx/eq-map (fn [S] [(S "A") (S "B")]))))))
+  (is (= [(sym/bool "(not (= A #x0000000000000001))")]
+         (map :val (:paths (run #'fx/neq-vec (fn [S] [(S "A")]))))))
+  (is (= [false] (map :val (:paths (run #'fx/eq-vec-len (fn [S] [(S "A")])))))))
+
+(deftest equality-refuses-sets-that-hold-syms
+  (let [x (sym/bv "x")]
+    (is (thrown? clojure.lang.ExceptionInfo (sym/sym-eq #{x} #{1})))
+    (is (thrown? clojure.lang.ExceptionInfo (sym/sym-eq {x 1} {1 1})))
+    (is (false? (sym/sym-eq [x] 1)))))

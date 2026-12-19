@@ -330,15 +330,61 @@
   [x]
   (when (and (integer? x) (<= Long/MIN_VALUE x Long/MAX_VALUE)) (long x)))
 
+(defn- all-eq
+  "The conjunction of Bool Sym or boolean answers: false as soon as one is
+   false, true when every one is true."
+  [es]
+  (cond (some false? es) false
+        :else (let [ts (map :t (remove true? es))]
+                (case (count ts)
+                  0 true
+                  1 (bool (first ts))
+                  (bool (apply app "and" ts))))))
+
+(defn- plain-map?
+  [x]
+  (and (map? x) (not (sym? x)) (not (closure? x)) (not (lseq? x)) (not (sym-record? x))
+       (not (contains? x ::opaque))))
+
+(declare sym-eq)
+
+(defn- coll-eq
+  "= of two values at least one of which is a collection holding Syms:
+   aligned element by element when both have the same shape, false when
+   their kinds can never be equal under Clojure's =."
+  [a b]
+  (cond (and (sequential? a) (sequential? b) (not (lseq? a)) (not (lseq? b)))
+        (if (= (count a) (count b)) (all-eq (map sym-eq a b)) false)
+
+        (and (plain-map? a) (plain-map? b))
+        (cond (or (some symbolic? (keys a)) (some symbolic? (keys b)))
+              (throw (ex-info "= of maps with symbolic keys" {::internal true}))
+              (or (not= (record? a) (record? b))
+                  (and (record? a) (not= (class a) (class b)))
+                  (not= (set (keys a)) (set (keys b))))
+              false
+              :else (all-eq (for [k (keys a)] (sym-eq (get a k) (get b k)))))
+
+        (or (set? a) (set? b))
+        (throw (ex-info "= of sets holding symbolic values" {::internal true}))
+
+        (or (and (not (coll? b)) (not (symbolic? b)))
+            (and (not (coll? a)) (not (symbolic? a))))
+        false
+
+        :else (throw (ex-info "= of symbolic collections unmodelled" {::internal true}))))
+
 (defn sym-eq
-  "= of two values, either of which may be a Sym: a Bool Sym, or a boolean
-   when the answer does not depend on the inputs."
+  "= of two values, either of which may be a Sym or a collection holding
+   Syms: a Bool Sym, or a boolean when the answer does not depend on the
+   inputs."
   [a b]
   (cond (and (sym? a) (sym? b)) (if (= (:sort a) (:sort b)) (bool (app "=" (:t a) (:t b))) false)
         (sym? a) (cond (and (= :bv (:sort a)) (as-long b)) (bool (app "=" (:t a) (lit (as-long b))))
                        (and (= :bool (:sort a)) (boolean? b)) (bool (app "=" (:t a) (lit b)))
                        :else false)
         (sym? b) (sym-eq b a)
+        (or (symbolic? a) (symbolic? b)) (coll-eq a b)
         :else (= a b)))
 
 (defn- minmax
