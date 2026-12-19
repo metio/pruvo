@@ -193,3 +193,8 @@
       (is (#{::fx/not-pos-int ::fx/not-nat-int} (get-in (first (:paths res)) [:out :data :type])))))
   (let [res (run #'fx/pos-guard (fn [S] [(S "X")]))]
     (is (= 2 (count (:paths res))))))
+
+(deftest a-branching-finally-keeps-its-branch-conditions
+  (let [res (run #'fx/finally-branch (fn [S] [(S "X")]))]
+    (is (= #{[["(bvsgt X #x0000000000000000)"] 11] [["(not (bvsgt X #x0000000000000000))"] 1]}
+           (set (map (juxt :pc :val) (:paths res)))))))
