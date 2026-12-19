@@ -126,17 +126,25 @@
 
 (defn call-with-timeout
   "{:ok value}, {:thrown t} or {:timeout true} of calling f on args within
-   ms. A lazy result is forced to 200 elements, so a throw inside it counts."
+   ms. A lazy result is forced to 200 elements within the same ms, so a throw
+   inside it counts and an element that never arrives times out. A timed-out
+   call is interrupted; when it has not ended after another ms, the answer
+   carries :running true, because the JVM cannot stop a thread that ignores
+   interrupts and the call keeps running."
   [f args ms]
-  (let [fut (future (try {:ok (apply f (map realize args))}
-                         (catch Throwable t {:thrown t})))
+  (let [done (promise)
+        fut (future (try (let [v (apply f (map realize args))]
+                           (when (seq? v) (doall (take 200 v)))
+                           {:ok v})
+                         (catch Throwable t {:thrown t})
+                         (finally (deliver done true))))
         r (deref fut ms ::timeout)]
     (if (= r ::timeout)
-      (do (future-cancel fut) {:timeout true})
-      (let [ok (:ok r)]
-        (if (and (contains? r :ok) (seq? ok))
-          (try (doall (take 200 ok)) r (catch Throwable t {:thrown t}))
-          r)))))
+      (do (future-cancel fut)
+          (if (deref done ms false)
+            {:timeout true}
+            {:timeout true :running true}))
+      r)))
 
 (defn frame
   "The first stack frame of t whose class name starts with prefix, as
@@ -183,8 +191,9 @@
    per-outcome counts and the distinct gap groups. With :junk? (true) the
    junk values join every domain. After max-timeouts timeouts, tuples
    carrying more than 2000 characters of input are skipped and counted as
-   :skipped-big. A gap's :frame is its first stack frame under
-   :frame-prefix."
+   :skipped-big. Once a call times out and keeps running, the remaining
+   tuples are counted as :skipped-running, so no two calls of f overlap. A
+   gap's :frame is its first stack frame under :frame-prefix."
   [{:keys [ns arity doms cap timeout-ms junk? max-timeouts frame-prefix] fname :fn
     :or {cap 20000 timeout-ms 1000 junk? true max-timeouts 8}} own all]
   (let [f @(ns-resolve ns fname)
@@ -199,9 +208,13 @@
                                                                  :frame (frame frame-prefix t))))))))
         res (reduce
              (fn [acc args]
-               (if (and (>= (get-in acc [:counts :timeout] 0) max-timeouts) (big? args))
+               (cond
+                 (:running acc) (update-in acc [:counts :skipped-running] (fnil inc 0))
+                 (and (>= (get-in acc [:counts :timeout] 0) max-timeouts) (big? args))
                  (update-in acc [:counts :skipped-big] (fnil inc 0))
-                 (let [r (call-with-timeout f args timeout-ms)]
+                 :else
+                 (let [r (call-with-timeout f args timeout-ms)
+                       acc (cond-> acc (:running r) (assoc :running true))]
                    (cond
                      (:timeout r) (-> acc (update-in [:counts :timeout] (fnil inc 0))
                                       (note [:timeout nil nil] nil args))

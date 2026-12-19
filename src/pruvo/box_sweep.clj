@@ -56,7 +56,7 @@
   "The comparable outcome of calling f on args."
   [own all f args timeout-ms frame-prefix]
   (let [r (s/call-with-timeout f args timeout-ms)]
-    (cond (:timeout r) {:class :timeout}
+    (cond (:timeout r) (cond-> {:class :timeout} (:running r) (assoc :running true))
           (:thrown r) (let [^Throwable t (:thrown r)]
                         {:class (s/classify own all t) :exception (.getName (class t))
                          :type (:type (ex-data t)) :message (some-> (.getMessage t) (s/subs* 0 120))
@@ -72,30 +72,41 @@
 
 (defn sweep-fn
   "Runs one target {:ns :fn :arity :doms} with every box variation of its
-   tuples and returns the counts and the distinct difference groups."
+   tuples and returns the counts and the distinct difference groups. Once a
+   call times out and keeps running, the remaining tuples are counted as
+   :skipped-running, so no two calls of f overlap."
   [{:keys [ns arity doms cap timeout-ms max-timeouts frame-prefix] fname :fn
     :or {cap 4000 timeout-ms 1000 max-timeouts 8}} own all]
   (let [f @(ns-resolve ns fname)
         {:keys [mode space tuples]} (s/inputs (mapv #(vec (distinct %)) doms) cap (hash [ns fname arity]))
-        call #(outcome own all f % timeout-ms frame-prefix)
+        running (atom false)
+        call #(let [o (outcome own all f % timeout-ms frame-prefix)]
+                (when (:running o) (reset! running true))
+                o)
         t0 (System/nanoTime)
         res (reduce
              (fn [acc args]
-               (if (and (>= (get-in acc [:counts :timeout] 0) max-timeouts) (s/big? args))
+               (cond
+                 @running (update-in acc [:counts :skipped-running] (fnil inc 0))
+                 (and (>= (get-in acc [:counts :timeout] 0) max-timeouts) (s/big? args))
                  (update-in acc [:counts :skipped-big] (fnil inc 0))
+                 :else
                  (let [variants (keep (fn [k] (when-let [a (vary-args k args)] [k a])) kinds)]
                    (if (empty? variants)
                      (update-in acc [:counts :no-long] (fnil inc 0))
                      (let [lo (call args)
-                           lo2 (call args)]
-                       (if (not= (dissoc lo :frame :message) (dissoc lo2 :frame :message))
+                           lo2 (when-not @running (call args))]
+                       (cond
+                         @running (update-in acc [:counts :timeout] (fnil inc 0))
+                         (not= (dissoc lo :frame :message) (dissoc lo2 :frame :message))
                          (update-in acc [:counts :nondeterministic] (fnil inc 0))
+                         :else
                          (reduce
                           (fn [acc [k a]]
-                            (let [bo (call a)
+                            (let [bo (when-not @running (call a))
                                   ok (same? lo bo)
-                                  acc (update-in acc [:counts (if ok :same :differs)] (fnil inc 0))]
-                              (if ok
+                                  acc (cond-> acc (not @running) (update-in [:counts (if ok :same :differs)] (fnil inc 0)))]
+                              (if (or ok @running)
                                 acc
                                 (let [gk [k (:class lo) (:class bo) (:exception bo)
                                           (or (:type bo) (some-> (:message bo) (str/replace #"\d+" "N") (s/subs* 0 60)))]]
