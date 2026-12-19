@@ -94,11 +94,19 @@
                               {:name (keyword (str "reach-" i)) :class :reach :val (pr-str (:val r)) :assert (:pc r) :path i}))
                           paths))))))
 
+(def ^:private print-bound
+  "How many elements and how many levels of nesting a replayed value prints;
+   a target may return an endless lazy seq, which would never finish printing."
+  100)
+
 (defn real-outcome
-  "What the real call answers: its printed value, or the ex-info type or
-   class it throws."
+  "What the real call answers: its printed value, at most print-bound
+   elements and levels deep, or the ex-info type or class it throws."
   [thunk]
-  (try {:value (let [x (thunk)] (if (instance? clojure.lang.IDeref x) :deref (pr-str x)))}
+  (try {:value (let [x (thunk)]
+                 (if (instance? clojure.lang.IDeref x)
+                   :deref
+                   (binding [*print-length* print-bound *print-level* print-bound] (pr-str x))))}
        (catch clojure.lang.ExceptionInfo e {:ex-info (:type (ex-data e)) :msg (ex-message e)})
        (catch Throwable e {:throwable (.getName (class e)) :msg (ex-message e)})))
 
