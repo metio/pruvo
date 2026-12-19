@@ -130,3 +130,11 @@
   "x itself when it is a natural fixed-width integer."
   [x]
   (if (nat-int? x) x (throw (ex-info "bad" {:type ::not-nat-int}))))
+
+(defn finally-branch
+  "Adds 1 in the try body and 10 in a finally that runs only for a positive x."
+  [x]
+  (let [a (atom 0)]
+    (try (swap! a + 1)
+         (finally (when (pos? x) (swap! a + 10))))
+    @a))

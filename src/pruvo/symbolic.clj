@@ -878,7 +878,8 @@
 (defn- ev-try
   "try with catch and finally: an outcome a catch clause could take is
    :unsupported for its path; others pass through. finally runs on every
-   path for its effects on the heap."
+   path, and each path of the finally body keeps the heap and path
+   condition it reached with the value or outcome of the try body."
   [args env ctx]
   (let [[body clauses] (split-with #(not (and (seq? %) (#{'catch 'finally} (first %)))) args)
         catches (for [c clauses :when (= 'catch (first c))] (ns-resolve (the-ns (:ns env)) (second c)))
@@ -890,7 +891,10 @@
                              [r])))
                  rs)]
     (if fin
-      (emap (fn [r] (emap (fn [f] (if (:out f) [f] [(assoc r :heap (:heap f))]))
+      (emap (fn [r] (emap (fn [f] (if (:out f)
+                                    [f]
+                                    [(cond-> (assoc f :val (:val r))
+                                       (:out r) (assoc :out (:out r)))]))
                           (ev (cons 'do fin) env (dissoc r :val :out))))
             rs)
       rs)))
