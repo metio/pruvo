@@ -76,6 +76,13 @@
       (recur (inc i) (+ acc i))
       acc)))
 
+(defn sum-to
+  "acc plus every natural number from 1 to n, recurring to the fn itself."
+  [n acc]
+  (if (pos? n)
+    (recur (dec n) (+ acc n))
+    acc))
+
 (defn clamp
   "x held within lo and hi."
   [x lo hi]
