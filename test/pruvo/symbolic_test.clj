@@ -2,7 +2,8 @@
 ;; SPDX-License-Identifier: 0BSD
 
 (ns pruvo.symbolic-test
-  (:require [clojure.test :refer [deftest is testing]]
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
             [pruvo.fixture.numeric :as fx]
             [pruvo.symbolic :as sym]))
 
@@ -231,3 +232,19 @@
                                       (fn [] {'x (sym/declare-sym "x1" :bv)}))]
     (is (= ["clojure.lang.ArityException"] (map #(get-in % [:out :class]) paths)))
     (is (= [:throw] (map #(get-in % [:out :kind]) paths)))))
+
+(deftest source-index-refuses-read-eval-forms
+  (let [root (doto (java.io.File/createTempFile "pruvo-src" "") (.delete) (.mkdirs))
+        f (java.io.File. root "pruvo_read_eval_probe/evil.clj")]
+    (.mkdirs (.getParentFile f))
+    (spit f "(ns pruvo-read-eval-probe.evil)\n(defn f [x] #=(clojure.core/println \"READ-EVAL RAN\") x)\n")
+    (create-ns 'pruvo-read-eval-probe.evil)
+    (try
+      (binding [sym/*src-root* (str root)]
+        (sym/clear-index!)
+        (let [out (with-out-str
+                    (is (thrown? Exception (sym/defn-of 'pruvo-read-eval-probe.evil 'f))))]
+          (is (not (str/includes? out "READ-EVAL RAN")))))
+      (finally
+        (sym/clear-index!)
+        (remove-ns 'pruvo-read-eval-probe.evil)))))

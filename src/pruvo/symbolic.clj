@@ -213,9 +213,12 @@
   (reset! index-cache {}))
 
 (defn- read-forms
+  "Every top-level form of the namespace's file under *src-root*. The root may
+   never have been loaded, so #= forms are refused rather than evaluated."
   [ns-sym]
   (let [nsobj (the-ns ns-sym)]
-    (binding [*ns* nsobj]
+    (binding [*ns* nsobj
+              *read-eval* false]
       (with-open [r (java.io.PushbackReader. (io/reader (ns-file ns-sym)))]
         (doall (take-while #(not= ::eof %) (repeatedly #(read {:eof ::eof :read-cond :allow} r))))))))
 
