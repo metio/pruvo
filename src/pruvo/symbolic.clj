@@ -736,11 +736,22 @@
       (throw (arity-error n))))
 
 (defn- eval-body
+  "Results of the arity params/body on args. A recur in the body targets
+   the arity itself, as in Clojure without a loop: it rebinds the params,
+   the rest param taking its value as given, and runs the body again up
+   to *unroll* times, so no result leaves the body with a pending recur."
   [params body env0 args ctx]
   (let [[gs pairs] (bind-pattern params)
-        env (update env0 :locals merge (bind-params gs args))
-        body (if pairs (list (list* 'clojure.core/let pairs body)) body)]
-    (ev (cons 'do body) env ctx)))
+        body (cons 'do (if pairs (list (list* 'clojure.core/let pairs body)) body))
+        slots (vec (remove #{'&} gs))]
+    (letfn [(iter [locals ctx n]
+              (if (> n *unroll*)
+                [(assoc ctx :out {:kind :unroll-bound :bound *unroll*})]
+                (emap (fn [r] (if (:recur r)
+                                (iter (zipmap slots (:recur r)) (dissoc r :recur :val) (inc n))
+                                [r]))
+                      (ev body (update env0 :locals merge locals) ctx))))]
+      (iter (bind-params gs args) ctx 0))))
 
 (defn- call-arities
   "Results of calling the arity of arities that accepts args, or a path

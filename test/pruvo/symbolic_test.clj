@@ -74,6 +74,13 @@
     (is (every? #(= ::fx/out-of-range (get-in % [:out :data :type])) refusals))
     (is (contains? (kinds res) :value))))
 
+(deftest a-recur-to-the-fn-arity-runs-the-next-iteration
+  (let [res (run #'fx/sum-to (fn [S] [(S "N") (S "ACC")]) {:unroll 3})]
+    (is (not-any? :recur (:paths res)) "no path leaves the fn with a pending recur")
+    (is (contains? (kinds res) :overflow) "the addition of a later iteration is checked")
+    (is (contains? (kinds res) :unroll-bound))
+    (is (contains? (kinds res) :value))))
+
 (deftest a-concrete-call-runs-the-real-function
   (let [res (run #'fx/add (fn [_] [1 2]))]
     (is (= [3] (map :val (:paths res))))
