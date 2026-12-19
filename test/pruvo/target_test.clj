@@ -3,6 +3,7 @@
 
 (ns pruvo.target-test
   (:require [babashka.fs :as fs]
+            [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [pruvo.fixture.numeric :as fx]
             [pruvo.symbolic :as sym]
@@ -161,3 +162,11 @@
     (fn [s]
       (testing "N from 0 to 100 with two unrollings reaches the bound"
         (is (= :partial (vd/verdict (t/check sum-below {:src "test" :solver s}))))))))
+
+(deftest real-outcome-bounds-an-endless-lazy-result
+  (let [f (future (t/real-outcome #(iterate inc 0)))
+        r (deref f 5000 ::hung)]
+    (when (= ::hung r) (future-cancel f))
+    (is (not= ::hung r))
+    (is (string? (:value r)))
+    (is (str/starts-with? (str (:value r)) "(0 1 2"))))
