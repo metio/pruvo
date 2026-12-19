@@ -161,3 +161,19 @@
 (defn eq-vec-len
   [a]
   (= [a] [1 2]))
+
+(defn reset-after-swap
+  "Adds x to a fresh atom, then resets it to 7."
+  [x]
+  (let [a (atom 0)] (swap! a + x) (reset! a 7) @a))
+
+(defn reset-vals-after-swap
+  "Adds x to the atom a, then resets it to 7 with reset-vals!."
+  [a x]
+  (swap! a + x)
+  (reset-vals! a 7))
+
+(defn cas-after-swap
+  "Increments a fresh atom, then sets it to x when it holds 1."
+  [x]
+  (let [a (atom 0)] (swap! a inc) [(compare-and-set! a 1 x) @a]))

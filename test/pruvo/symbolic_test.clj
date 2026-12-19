@@ -132,6 +132,26 @@
     (is (= "(bvadd V N)" (:t (get-in ok [:heap a]))))
     (is (zero? @a) "the real atom is untouched")))
 
+(deftest reset!-after-swap!-updates-the-path-heap
+  (let [res (run #'fx/reset-after-swap (fn [S] [(S "X")]))
+        vals (map :val (remove :out (:paths res)))]
+    (is (seq vals))
+    (is (every? #(= 7 %) vals))))
+
+(deftest reset-vals!-after-swap!-keeps-the-real-atom
+  (let [a (atom 0)
+        res (sym/run "test" (fn [] {:f #'fx/reset-vals-after-swap :args [a (sym/declare-sym "X" :bv)]}))
+        ok (remove :out (:paths res))]
+    (is (seq ok))
+    (is (every? #(= 7 (get-in % [:heap a])) ok))
+    (is (every? #(= "(bvadd #x0000000000000000 X)" (:t (first (:val %)))) ok))
+    (is (zero? @a) "the real atom is untouched")))
+
+(deftest compare-and-set!-after-swap!-compares-the-heap-value
+  (let [res (run #'fx/cas-after-swap (fn [S] [(S "X")]))
+        ok (remove :out (:paths res))]
+    (is (= [[true "X"]] (map (fn [p] (update (:val p) 1 :t)) ok)))))
+
 (deftest interop-on-a-symbolic-value-is-unsupported-for-its-path
   (let [res (run #'fx/parse-port (fn [S] [(S "S")]))]
     (is (= {:unsupported 1} (kinds res)))
