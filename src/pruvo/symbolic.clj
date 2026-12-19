@@ -304,11 +304,15 @@
           [(assoc ctx :val (first args))] (rest args)))
 
 (defn- cmp
+  "A chain of op over args. A single argument compares nothing, and Clojure
+   answers true without looking at it."
   [op args]
-  (let [pairs (partition 2 1 (map ->bv args))]
-    (bool (if (= 1 (count pairs))
-            (let [[a b] (first pairs)] (app op (:t a) (:t b)))
-            (apply app "and" (for [[a b] pairs] (app op (:t a) (:t b))))))))
+  (if (next args)
+    (let [pairs (partition 2 1 (map ->bv args))]
+      (bool (if (= 1 (count pairs))
+              (let [[a b] (first pairs)] (app op (:t a) (:t b)))
+              (apply app "and" (for [[a b] pairs] (app op (:t a) (:t b)))))))
+    true))
 
 (defn- div-op
   [smt-op]
