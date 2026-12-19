@@ -177,3 +177,23 @@
   "Increments a fresh atom, then sets it to x when it holds 1."
   [x]
   (let [a (atom 0)] (swap! a inc) [(compare-and-set! a 1 x) @a]))
+
+(defn pick-sym
+  "Looks k up in a map whose values are inputs."
+  [k a b]
+  (get {1 a 2 b} k))
+
+(defn has-sym
+  "Whether k is a key of a map whose value is an input."
+  [k a]
+  (contains? {1 a} k))
+
+(defn assoc-key
+  "Stores :v under the input k, then looks up 5."
+  [k]
+  (get (assoc {} k :v) 5))
+
+(defn set-has
+  "Whether a set holding the input a contains 1."
+  [a]
+  (contains? #{a} 1))

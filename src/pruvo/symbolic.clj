@@ -522,6 +522,18 @@
   [kt]
   (app "(_ sign_extend 32)" (app "(_ extract 31 0)" kt)))
 
+(defn- keyed-coll?
+  "Whether x is a real map, set or vector whose keys (a set's members, a
+   vector's indices) are concrete, so a lookup with a symbolic key can be
+   modelled member by member while the values stay symbolic."
+  [x]
+  (and (or (map? x) (set? x) (vector? x))
+       (not (sym? x)) (not (closure? x)) (not (lseq? x)) (not (sym-record? x))
+       (not (and (map? x) (contains? x ::opaque)))
+       (cond (map? x) (not-any? symbolic? (keys x))
+             (set? x) (not-any? symbolic? x)
+             :else true)))
+
 (defn- sym-contains
   "contains? of a concrete set, map or vector with a symbolic long key:
    whether the key equals one of its integer members, or is an index."
@@ -811,6 +823,26 @@
   [x]
   (and (sym? x) (= :bv (:sort x))))
 
+(defn- key-args
+  "The arguments of a structural call that the real call compares or hashes
+   as map keys or set members. A Sym there is compared as a record, so the
+   real call answers as if it equalled no concrete key."
+  [fsym args]
+  (let [[c & more] args
+        entry-keys (fn [xs] (mapcat #(cond (map? %) (keys %) (map-entry? %) [(key %)]
+                                           (vector? %) (take 1 %) :else nil)
+                                    xs))]
+    (case fsym
+      (clojure.core/get clojure.core/find clojure.core/contains?) (when (or (map? c) (set? c)) (take 1 more))
+      clojure.core/dissoc (when (map? c) more)
+      clojure.core/assoc (when (map? c) (take-nth 2 more))
+      clojure.core/hash-map (take-nth 2 args)
+      clojure.core/conj (cond (set? c) more (map? c) (entry-keys more))
+      clojure.core/merge (entry-keys more)
+      (clojure.core/get-in clojure.core/assoc-in) (first more)
+      clojure.core/select-keys (first more)
+      nil)))
+
 (defn apply-fn
   "Results of applying f, whose symbol is fsym when it is a var, to args
    on the path ctx."
@@ -842,12 +874,11 @@
       (and fsym (= 1 (count args)) (contains? sym-type-preds fsym))
       (real-call ctx f args)
 
-      (and (= 'clojure.core/contains? fsym) (sym? (second args)) (not (symbolic? (first args))))
+      (and (= 'clojure.core/contains? fsym) (sym? (second args)) (keyed-coll? (first args)))
       (sym-contains ctx (first args) (second args))
 
       (and (#{'clojure.core/get 'clojure.core/find} fsym) (bv-sym? (second args))
-           (or (map? (first args)) (set? (first args)) (vector? (first args)))
-           (not (symbolic? (first args))) (not (symbolic? (nth args 2 nil))))
+           (keyed-coll? (first args)))
       (sym-lookup ctx fsym (first args) (second args) (nth args 2 nil))
 
       (and (vector? f) (not (symbolic? f)) (= 1 (count args)) (bv-sym? (first args)))
@@ -868,9 +899,7 @@
       (seq-distinct ctx (first args))
 
       ;; a concrete map or set invoked with a symbolic key is get
-      (and (or (map? f) (set? f)) (not (sym? f)) (not (closure? f)) (not (lseq? f)) (not (sym-record? f))
-           (seq args) (bv-sym? (first args))
-           (not (symbolic? f)) (not (symbolic? (second args))))
+      (and (or (map? f) (set? f)) (keyed-coll? f) (seq args) (bv-sym? (first args)))
       (sym-lookup ctx 'clojure.core/get f (first args) (second args))
 
       ;; Once swap! writes an atom into the heap, every later write and read
@@ -937,6 +966,9 @@
       (and vmeta (str/starts-with? (name (:name vmeta)) "->") (some symbolic? args)
            (get-in (ns-index (ns-name (:ns vmeta))) [:records (subs (name (:name vmeta)) 2)]))
       (value ctx (construct-record (ns-name (:ns vmeta)) (subs (name (:name vmeta)) 2) args))
+
+      (and (contains? structural fsym) (some symbolic? (key-args fsym args)))
+      (throw (ex-info "symbolic value as a key" {::internal true :fn (str fsym)}))
 
       (or (keyword? f) (not-any? symbolic? args) (contains? structural fsym) (contains? *type-only* fsym)
           (and (fn? f) (not (var? f)) (not-any? sym? args) (not-any? closure? args)))
@@ -1107,8 +1139,12 @@
           (ev-call form env ctx nsobj)))
 
       (vector? form) (ev-seq form env ctx (fn [c vs] (value c (vec vs))))
-      (map? form) (ev-seq (mapcat identity form) env ctx (fn [c vs] (value c (apply hash-map vs))))
-      (set? form) (ev-seq (seq form) env ctx (fn [c vs] (value c (set vs))))
+      (map? form) (ev-seq (mapcat identity form) env ctx (fn [c vs] (if (some symbolic? (take-nth 2 vs))
+                                                                      (throw (ex-info "symbolic value as a key" {::internal true :fn "map literal"}))
+                                                                      (value c (apply hash-map vs)))))
+      (set? form) (ev-seq (seq form) env ctx (fn [c vs] (if (some symbolic? vs)
+                                                          (throw (ex-info "symbolic value as a key" {::internal true :fn "set literal"}))
+                                                          (value c (set vs)))))
       :else (value ctx form))))
 
 (defn- short-form
