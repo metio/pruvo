@@ -138,3 +138,19 @@
     (try (swap! a + 1)
          (finally (when (pos? x) (swap! a + 10))))
     @a))
+
+(defn eq-vec
+  [a]
+  (= [a] [1]))
+
+(defn eq-map
+  [a b]
+  (= {:lo a :hi b} {:lo 0 :hi 0}))
+
+(defn neq-vec
+  [a]
+  (not= [a 2] '(1 2)))
+
+(defn eq-vec-len
+  [a]
+  (= [a] [1 2]))
