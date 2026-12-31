@@ -8,6 +8,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+# The build and test jobs run once per change, in the merge group. On a pull
+# request they are skipped, which Verify counts as passed, because the full
+# local gate runs before a push.
 jobs:
   clojure:
     # The shared Clojure pipeline of the metio repositories (kaocha on the
@@ -15,6 +18,7 @@ jobs:
     # clj-watson), with the toolchain .breto.edn names. No SMT solver is
     # installed here, so the solver-backed tests skip with a message.
     name: Clojure
+    if: github.event_name == 'merge_group'
     uses: metio/ci/.github/workflows/clojure.yml@033d76741f56737a4b8d2708552bafbbadab65af # 2026.12.4230305
     with:
       kondo-paths: src test dev
@@ -22,6 +26,7 @@ jobs:
     # pruvo runs under babashka as well as on the JVM, and babashka exposes
     # fewer classes than the JVM, so the same suite runs here too.
     name: Babashka
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -37,6 +42,7 @@ jobs:
     # the runner's distribution and fails instead of skipping when the
     # solver-backed tests cannot find it.
     name: Solver
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -54,6 +60,7 @@ jobs:
     # Loading the sources must print no compiler warning, so no call is
     # resolved by reflection.
     name: Reflection
+    if: github.event_name == 'merge_group'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
